@@ -1,0 +1,67 @@
+openapi: 3.1.0
+info:
+  title: BladeHub API
+  version: 0.1.0
+  description: Versioned private product operations API.
+servers:
+  - url: /api/v1
+paths:
+  /health:
+    get:
+      summary: API and database health
+      responses:
+        '200': { description: Healthy }
+  /auth/login:
+    post:
+      summary: Create browser session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties: { username: { type: string }, password: { type: string, format: password } }
+      responses:
+        '200': { description: Authenticated; sets HTTP-only cookie }
+        '401': { description: Invalid credentials }
+        '429': { description: Login rate limited }
+  /auth/me:
+    get:
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200': { description: Current account and effective permissions }
+  /products:
+    get:
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { in: query, name: page, schema: { type: integer, minimum: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, maximum: 100 } }
+        - { in: query, name: q, schema: { type: string } }
+      responses:
+        '200': { description: Paginated products }
+    post:
+      security: [{ cookieAuth: [] }]
+      responses:
+        '201': { description: Product created }
+        '403': { description: Permission denied }
+  /products/{id}:
+    parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+    get:
+      security: [{ cookieAuth: [] }]
+      responses: { '200': { description: Product }, '404': { description: Not found } }
+    put:
+      security: [{ cookieAuth: [] }]
+      responses: { '200': { description: Product updated } }
+    patch:
+      security: [{ cookieAuth: [] }]
+      responses: { '200': { description: Product updated } }
+    delete:
+      security: [{ cookieAuth: [] }]
+      responses: { '200': { description: Product soft-deleted } }
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: bladehub_session
