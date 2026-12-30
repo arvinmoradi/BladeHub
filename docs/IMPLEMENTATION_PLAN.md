@@ -15,7 +15,7 @@
 - [ ] Dashboard, administrator management, settings, and safe certificate operations. Dashboard, admin create/activation, rate settings, and certificate queue UI exist; admin edit/delete, full settings, and host certificate agent remain.
 - [ ] Versioned REST API, API-key auth, OpenAPI docs, and integration event/webhook foundation. Core routes and key-scoped product reads exist; complete OpenAPI coverage and event delivery remain.
 - [x] Persian/English RTL/LTR interface, responsive styling, and operational states. Some sections and translation coverage remain incomplete.
-- [ ] Ubuntu install/update/uninstall scripts and Nginx/PM2 deployment configuration. Scripts include Certbot provisioning; first checked-in production migration baseline remains.
+- [ ] Ubuntu install/update/uninstall scripts and Nginx/systemd deployment configuration. Scripts include Certbot provisioning; first checked-in production migration baseline remains.
 - [ ] Automated tests, documentation, and final security/integration review. Unit tests are added but could not run in this workspace (Node/npm unavailable).
 
 ## Security-sensitive work

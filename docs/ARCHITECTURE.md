@@ -14,7 +14,7 @@ API keys have independent hashed credentials and scopes. `backend/src/services/a
 
 ## Runtime boundaries
 
-Nginx serves the built Vite client and proxies `/api/` to Express. PM2 supervises the API. PostgreSQL is persistent state. User uploads belong in a persistent directory separate from application releases. Redis is not required for the initial single-instance deployment; rate limits currently use process memory and need a shared store before multi-instance deployment.
+Nginx serves the built Vite client from `/opt/bladehub/app/frontend/dist` and proxies `/api/` to Express. A dedicated systemd unit supervises the API. PostgreSQL is persistent state. Uploads and private environment configuration live under `/opt/bladehub/shared`, separately from the Git checkout. Redis is not required for the initial single-instance deployment; rate limits currently use process memory and need a shared store before multi-instance deployment.
 
 ## Security boundaries
 

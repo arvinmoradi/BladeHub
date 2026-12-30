@@ -14,14 +14,14 @@ Requirements: Node.js 20.18+ and PostgreSQL 14+.
 
 The web app runs on `http://localhost:5173`; API health is at `/api/v1/health` on port 4100.
 
-On a fresh supported Ubuntu server, the intended installer entry point is `bash <(curl -fsSL https://raw.githubusercontent.com/arvinmoradi/bladehub/main/install.sh)`. Run as root or through sudo; it asks for an owner password without echoing it.
+On a fresh supported Ubuntu server, run `bash <(curl -fsSL https://raw.githubusercontent.com/arvinmoradi/bladehub/main/install.sh)` as root or through sudo. Reruns reuse `/opt/bladehub/app` and preserve shared uploads, database configuration, and owner state. See [installation and recovery](docs/INSTALLATION.md).
 
 ## Modules
 
 - `frontend/`: React, React Router, TanStack Query, Tailwind CSS, Persian/English interface.
 - `backend/`: Express API, auth/RBAC middleware, service modules, Prisma schema.
 - `docs/`: architecture, data model, operations, security, API notes, and delivery checklist.
-- `nginx/`, `scripts/`: Ubuntu deployment assets.
+- `install.sh`, `update.sh`, `uninstall.sh`: Ubuntu deployment lifecycle scripts using `/opt/bladehub/app` and `/opt/bladehub/shared`.
 
 See [INSTALLATION.md](docs/INSTALLATION.md), [API.md](docs/API.md), [ARCHITECTURE.md](docs/ARCHITECTURE.md), [DATABASE.md](docs/DATABASE.md), and [SECURITY.md](docs/SECURITY.md).
 
