@@ -51,22 +51,19 @@ if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; t
 fi
 systemctl enable --now docker
 docker info >/dev/null || fail 'Docker Engine is unavailable.'
-install -d -m 0755 "$ROOT_DIR" "$ROOT_DIR/data/backups" "$ROOT_DIR/logs"
-if [[ -e "$APP_DIR" ]]; then
-  [[ ! -L "$APP_DIR" ]] || fail "$APP_DIR is a symbolic link. Inspect it before installing."
-  if [[ -d "$APP_DIR/.git" ]] && git -C "$APP_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    [[ "$(git -C "$APP_DIR" remote get-url origin 2>/dev/null)" == "$REPO_URL" ]] || fail "Existing checkout at $APP_DIR has a different origin."
-    [[ -z "$(git -C "$APP_DIR" status --porcelain)" ]] || fail "Existing checkout has local changes; preserve or commit them before installing."
-  else
-    if [[ -d "$APP_DIR" && -z "$(find "$APP_DIR" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then rmdir "$APP_DIR"
-    else
-      recovery="$ROOT_DIR/data/recovery/app-incomplete-$(date -u +%Y%m%dT%H%M%SZ)"
-      install -d -m 0700 "$ROOT_DIR/data/recovery"; mv -- "$APP_DIR" "$recovery"
-      echo "Preserved incomplete application files at $recovery."
-    fi
-  fi
+if ! command -v git >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
+  apt-get update
+  apt-get install -y ca-certificates curl git
 fi
-if [[ ! -d "$APP_DIR/.git" ]]; then git clone --depth 1 --branch main "$REPO_URL" "$APP_DIR"; else git -C "$APP_DIR" fetch --depth 1 origin main; git -C "$APP_DIR" merge --ff-only origin/main; fi
+install -d -m 0755 "$ROOT_DIR" "$ROOT_DIR/data/backups" "$ROOT_DIR/logs"
+git_sync_helper="$(mktemp /tmp/bladehub-git-sync.XXXXXX)"
+trap 'rm -f -- "$git_sync_helper"' EXIT
+if ! curl -fsSL 'https://raw.githubusercontent.com/arvinmoradi/bladehub/main/scripts/git-sync.sh' -o "$git_sync_helper"; then
+  fail 'Could not download the official Git synchronization helper. No existing checkout or persistent data was changed.'
+fi
+bash -n "$git_sync_helper" || fail 'The downloaded Git synchronization helper failed shell syntax validation.'
+source "$git_sync_helper"
+bladehub_sync_checkout "$ROOT_DIR" "$APP_DIR" "$REPO_URL" "$CONFIG_FILE" || fail 'Git synchronization failed safely. Review the message above; the prior application tree was preserved.'
 cd "$APP_DIR"
 if [[ -f "$APP_DIR/.env" && ! -L "$APP_DIR/.env" && ! -f "$CONFIG_FILE" ]]; then cp -p -- "$APP_DIR/.env" "$CONFIG_FILE"; chmod 0600 "$CONFIG_FILE"; fi
 if [[ ! -f "$CONFIG_FILE" ]]; then

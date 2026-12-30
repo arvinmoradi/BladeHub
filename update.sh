@@ -7,8 +7,12 @@ ROOT_DIR="${BLADEHUB_DIR:-/opt/bladehub}"; APP_DIR="$ROOT_DIR/app"
 exec 9>/run/lock/bladehub-lifecycle.lock; flock -n 9 || { echo 'Another lifecycle operation is running.' >&2; exit 1; }
 cd "$APP_DIR"
 "$APP_DIR/backup.sh" --database-only
-[[ -z "$(git status --porcelain)" ]] || { echo 'Checkout has local changes; refusing update.' >&2; exit 1; }
-git fetch --depth 1 origin main; git merge --ff-only origin/main
+source "$APP_DIR/scripts/git-sync.sh"
+bladehub_sync_checkout "$ROOT_DIR" "$APP_DIR" 'https://github.com/arvinmoradi/bladehub.git' "$ROOT_DIR/.env" || { echo 'Git synchronization stopped safely. The previous application tree and persistent data are preserved.' >&2; exit 1; }
+cd "$APP_DIR"
+[[ -f "$ROOT_DIR/.env" ]] || { echo "Protected configuration is missing at $ROOT_DIR/.env; refusing to start the updated application." >&2; exit 1; }
+if [[ ! -e "$APP_DIR/.env" && ! -L "$APP_DIR/.env" ]]; then ln -s ../.env "$APP_DIR/.env"; fi
+[[ -f "$APP_DIR/.env" ]] || { echo "Application configuration is unavailable at $APP_DIR/.env; refusing to start the updated application." >&2; exit 1; }
 docker compose build; docker compose up -d postgres redis; docker compose run --rm migrate; docker compose up -d --remove-orphans
 origin="$(sed -n 's/^APP_ORIGIN=//p' .env | head -n1)"; scheme="${origin%%://*}"; domain="$(sed -n 's/^DOMAIN=//p' .env | head -n1)"
 for _ in {1..60}; do
