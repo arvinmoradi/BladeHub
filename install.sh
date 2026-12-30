@@ -119,6 +119,12 @@ DOMAIN="$(sed -n 's/^DOMAIN=//p' "$CONFIG_FILE" | head -n1)"
 APP_ORIGIN="$(sed -n 's/^APP_ORIGIN=//p' "$CONFIG_FILE" | head -n1)"
 DOMAIN="${DOMAIN:-localhost}"; APP_ORIGIN="${APP_ORIGIN:-https://$DOMAIN}"
 APP_SCHEME="${APP_ORIGIN%%://*}"
+printf '\nValidating Docker Compose configuration before changing services or database state...\n'
+if ! compose_validation="$(docker compose --env-file "$APP_DIR/.env" -f "$APP_DIR/docker-compose.yml" config --quiet 2>&1)"; then
+  printf 'Docker Compose configuration validation failed:\n%s\n' "$compose_validation" >&2
+  fail 'Installation stopped before database migration, backup import, service cutover, image build, or container startup. Correct the Compose/YAML or environment error and rerun; existing database and persistent volumes remain untouched.'
+fi
+echo 'Docker Compose configuration: valid'
 legacy_dump=''
 legacy_marker="$ROOT_DIR/data/legacy-migration-complete"
 if [[ ! -f "$legacy_marker" && ( -f "$ROOT_DIR/shared/config/backend.env" || -d "$ROOT_DIR/shared/uploads" ) ]]; then

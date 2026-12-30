@@ -1,110 +1,208 @@
 name: bladehub
+
 services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
-    volumes: ["postgres_data:/var/lib/postgresql/data"]
-    networks: [data]
+      POSTGRES_DB: "${POSTGRES_DB:?set POSTGRES_DB}"
+      POSTGRES_USER: "${POSTGRES_USER:?set POSTGRES_USER}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - data
     deploy:
       resources:
-        limits: { cpus: '1.0', memory: 1G }
+        limits:
+          cpus: "1.0"
+          memory: 1G
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      test:
+        - CMD-SHELL
+        - pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB
       interval: 5s
       timeout: 5s
       retries: 20
-    security_opt: ["no-new-privileges:true"]
+    security_opt:
+      - no-new-privileges:true
     read_only: true
-    tmpfs: ["/tmp", "/var/run/postgresql"]
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql
+
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1"]
-    volumes: ["redis_data:/data"]
-    networks: [data]
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --save
+      - "60"
+      - "1"
+    volumes:
+      - redis_data:/data
+    networks:
+      - data
     read_only: true
-    tmpfs: ["/tmp"]
+    tmpfs:
+      - /tmp
     deploy:
       resources:
-        limits: { cpus: '0.5', memory: 256M }
+        limits:
+          cpus: "0.5"
+          memory: 256M
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test:
+        - CMD
+        - redis-cli
+        - ping
       interval: 10s
       timeout: 3s
       retries: 10
-    security_opt: ["no-new-privileges:true"]
+    security_opt:
+      - no-new-privileges:true
+
   migrate:
-    build: { context: ., dockerfile: Dockerfile.backend }
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
     image: bladehub-backend:local
-    command: ["sh", "-c", "if node -e \"process.exit(require('fs').existsSync('prisma/migrations') && require('fs').readdirSync('prisma/migrations').some(x=>/^\\d/.test(x)) ? 0 : 1)\"; then npx prisma migrate deploy; else npx prisma db push; fi"]
-    env_file: [.env]
-    environment: { DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL} }
-    depends_on: { postgres: { condition: service_healthy } }
-    networks: [data]
+    command:
+      - sh
+      - src/migrate.sh
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: "${DATABASE_URL:?set DATABASE_URL}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - data
     restart: "no"
+
   backend:
-    build: { context: ., dockerfile: Dockerfile.backend }
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
     image: bladehub-backend:local
     restart: unless-stopped
-    env_file: [.env]
-    environment: { UPLOAD_DIR: /var/lib/bladehub/uploads, BACKUP_DIR: /var/lib/bladehub/backups, REDIS_URL: redis://redis:6379 }
-    volumes: ["uploads:/var/lib/bladehub/uploads", "backups:/var/lib/bladehub/backups"]
+    env_file:
+      - .env
+    environment:
+      UPLOAD_DIR: /var/lib/bladehub/uploads
+      BACKUP_DIR: /var/lib/bladehub/backups
+      REDIS_URL: redis://redis:6379
+    volumes:
+      - uploads:/var/lib/bladehub/uploads
+      - backups:/var/lib/bladehub/backups
     depends_on:
-      postgres: { condition: service_healthy }
-      redis: { condition: service_healthy }
-      migrate: { condition: service_completed_successfully }
-    networks: [app, data, outbound]
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - app
+      - data
+      - outbound
     deploy:
       resources:
-        limits: { cpus: '2.0', memory: 1G }
+        limits:
+          cpus: "2.0"
+          memory: 1G
     read_only: true
-    tmpfs: ["/tmp"]
-    security_opt: ["no-new-privileges:true"]
-    cap_drop: ["ALL"]
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4100/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:4100/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
       interval: 30s
       timeout: 5s
       start_period: 30s
       retries: 3
+
   frontend:
-    build: { context: ., dockerfile: Dockerfile.frontend }
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
     restart: unless-stopped
-    depends_on: { backend: { condition: service_healthy } }
-    networks: [app, edge]
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - app
+      - edge
     deploy:
       resources:
-        limits: { cpus: '1.0', memory: 256M }
+        limits:
+          cpus: "1.0"
+          memory: 256M
     read_only: true
-    tmpfs: ["/var/cache/nginx", "/var/run"]
-    security_opt: ["no-new-privileges:true"]
-    cap_drop: ["ALL"]
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
-    environment: ["DOMAIN=${DOMAIN:-localhost}", "CADDY_SITE=${CADDY_SITE:-${DOMAIN:-localhost}}", "ACME_EMAIL=${ACME_EMAIL:-}"]
-    ports: ["80:80", "443:443", "443:443/udp"]
-    volumes: ["./docker/proxy/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data", "caddy_config:/config"]
-    depends_on: { frontend: { condition: service_healthy } }
-    networks: [edge]
+    environment:
+      DOMAIN: "${DOMAIN:-localhost}"
+      CADDY_SITE: "${CADDY_SITE:-${DOMAIN:-localhost}}"
+      ACME_EMAIL: "${ACME_EMAIL:-}"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./docker/proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      frontend:
+        condition: service_healthy
+    networks:
+      - edge
     deploy:
       resources:
-        limits: { cpus: '0.5', memory: 256M }
-    security_opt: ["no-new-privileges:true"]
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
-      test: ["CMD", "caddy", "version"]
+      test:
+        - CMD
+        - caddy
+        - version
       interval: 30s
       timeout: 5s
       retries: 3
+
 networks:
-  app: { internal: true }
-  data: { internal: true }
-  edge: {}
-  outbound: {}
+  app:
+    internal: true
+  data:
+    internal: true
+  edge:
+    driver: bridge
+  outbound:
+    driver: bridge
+
 volumes:
   postgres_data:
   redis_data:
