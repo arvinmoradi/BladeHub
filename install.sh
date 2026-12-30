@@ -122,6 +122,7 @@ if ! compose_validation="$(docker compose --env-file "$APP_DIR/.env" -f "$APP_DI
   fail 'Installation stopped before database migration, backup import, service cutover, image build, or container startup. Correct the Compose/YAML or environment error and rerun; existing database and persistent volumes remain untouched.'
 fi
 echo 'Docker Compose configuration: valid'
+source "$APP_DIR/scripts/deployment-check.sh"
 legacy_dump=''
 legacy_marker="$ROOT_DIR/data/legacy-migration-complete"
 if [[ ! -f "$legacy_marker" && ( -f "$ROOT_DIR/shared/config/backend.env" || -d "$ROOT_DIR/shared/uploads" ) ]]; then
@@ -162,7 +163,7 @@ if [[ -n "$legacy_dump" ]]; then
 fi
 docker compose exec -T backend node src/bootstrap-owner.js
 sed -i '/^OWNER_PASSWORD_B64=/d' .env
-docker compose up -d
+bladehub_compose_up_and_wait || fail 'Deployment did not become healthy. Review the service diagnostics above; persistent databases, volumes, uploads, and configuration were left in place.'
 ok=false; for _ in {1..60}; do
   if [[ "$APP_SCHEME" == https ]]; then
     healthy="$(curl -fsS --max-time 5 --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN/api/v1/health" 2>/dev/null || true)"
