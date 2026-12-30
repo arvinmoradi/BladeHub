@@ -22,6 +22,8 @@ grep -q 'docker compose logs --no-color --tail=200 frontend' "$root/scripts/depl
 grep -q 'docker inspect.*State.Health' "$root/scripts/deployment-check.sh"
 grep -q 'COPY --chmod=0644 docker/frontend/default.conf' "$root/Dockerfile.frontend"
 grep -q 'RUN test -r /etc/nginx/conf.d/default.conf' "$root/Dockerfile.frontend"
+grep -q '/var/cache/nginx:uid=101,gid=101,mode=0755' "$compose"
+grep -q '/var/run:uid=101,gid=101,mode=0755' "$compose"
 grep -q 'condition: service_healthy' "$root/docker-compose.yml"
 grep -q 'bladehub_sync_checkout' "$root/update.sh"
 grep -q 'ln -s ../.env' "$root/update.sh"
