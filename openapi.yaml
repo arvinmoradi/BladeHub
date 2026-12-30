@@ -59,6 +59,38 @@ paths:
     delete:
       security: [{ cookieAuth: [] }]
       responses: { '200': { description: Product soft-deleted } }
+  /backups:
+    get:
+      security: [{ cookieAuth: [] }]
+      responses: { '200': { description: Owner-only backup history, settings, and summary } }
+    post:
+      security: [{ cookieAuth: [] }]
+      responses: { '201': { description: Database dump created and integrity checked }, '403': { description: OWNER required } }
+  /backups/settings:
+    get:
+      security: [{ cookieAuth: [] }]
+      responses: { '200': { description: Schedule settings; token is never returned } }
+    put:
+      security: [{ cookieAuth: [] }]
+      responses: { '200': { description: Schedule settings saved }, '400': { description: Invalid timezone or settings } }
+  /backups/test-telegram:
+    post:
+      security: [{ cookieAuth: [] }]
+      responses: { '200': { description: Test message sent } }
+  /backups/test-delivery:
+    post:
+      security: [{ cookieAuth: [] }]
+      responses: { '200': { description: Test dump delivered } }
+  /backups/{id}/restore:
+    post:
+      security: [{ cookieAuth: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses: { '200': { description: Backup restored after a safety dump }, '400': { description: Explicit confirmation required or restore failed } }
+  /backups/{id}:
+    delete:
+      security: [{ cookieAuth: [] }]
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses: { '200': { description: Backup file deleted }, '400': { description: Explicit confirmation required } }
 components:
   securitySchemes:
     cookieAuth:

@@ -12,6 +12,7 @@ Base path: `/api/v1`. JSON responses use `{ "ok": true, "data": ..., "meta": ...
 - `GET /exchange-rates`, `GET /exchange-rates/current`, `POST /exchange-rates/refresh`, `PUT /exchange-rates/manual`.
 - `GET|PUT /settings`.
 - `GET /certificates`, `POST /certificates/issue`, `POST /certificates/renew`.
+- OWNER-only `GET /backups`, `GET|PUT /backups/settings`, `POST /backups`, `POST /backups/test-telegram`, `POST /backups/test-delivery`, `POST /backups/:id/restore`, and `DELETE /backups/:id`.
 - `POST /api-keys`, `POST /api-keys/:id/revoke`.
 
 Endpoints check server-side permissions and return 403 when the authenticated user lacks the required permission. The owner receives all permissions and cannot be changed through administrator routes.

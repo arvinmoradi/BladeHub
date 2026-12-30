@@ -12,6 +12,7 @@ import { cookieOptions, createSession, requireAuth, requirePermission } from './
 import { currentRate, priceData, refreshRate, setManualRate } from './services/pricing.js';
 import { localStorage } from './services/storage.js';
 import { authenticateApiKey, requireApiScope } from './services/api-key-auth.js';
+import { backupFile, backupStats, createBackup, deleteBackup, getSettings as getBackupSettings, publicSettings, restoreBackup, saveSettings, sendTelegramMessage } from './services/backups.js';
 
 export const api = Router();
 const ok = (data, meta) => ({ ok: true, data, ...(meta ? { meta } : {}) });
@@ -246,6 +247,28 @@ api.put('/settings', requirePermission('settings.edit'), asyncRoute(async (req, 
 }));
 
 api.get('/certificates', requirePermission('certificates.view'), asyncRoute(async (req, res) => res.json(ok(await db.certificate.findMany({ orderBy: { createdAt: 'desc' } })))));
+
+const ownerOnly = (req, res, next) => req.user?.isOwner ? next() : next(new AppError(403, 'OWNER_REQUIRED', 'Only the owner can manage backups.'));
+api.get('/backups', ownerOnly, asyncRoute(async (req, res) => {
+  const [items, settings, stats] = await Promise.all([db.backupHistory.findMany({ orderBy: { startedAt: 'desc' }, take: 100 }), publicSettings(), backupStats()]);
+  res.json(ok({ items: items.map(x => ({ ...x, sizeBytes: x.sizeBytes?.toString() || null })), settings, stats: { ...stats, last: stats.last ? { ...stats.last, sizeBytes: stats.last.sizeBytes?.toString() || null } : null } }));
+}));
+api.get('/backups/settings', ownerOnly, asyncRoute(async (req, res) => res.json(ok(await publicSettings()))));
+api.put('/backups/settings', ownerOnly, asyncRoute(async (req, res) => {
+  const input = z.object({ enabled: z.boolean(), frequency: z.enum(['daily', 'weekly']), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), timezone: z.string().min(1).max(80), retention: z.number().int().min(1).max(365), maxStorageMb: z.number().int().min(256).max(1048576), telegramEnabled: z.boolean(), deliverFiles: z.boolean(), telegramToken: z.string().max(200).optional(), removeToken: z.boolean().optional(), chatId: z.string().max(100).optional().nullable() }).strict().safeParse(req.body);
+  if (!input.success) throw new AppError(400, 'VALIDATION_ERROR', 'Check backup schedule and Telegram settings.');
+  try { new Intl.DateTimeFormat('en', { timeZone: input.data.timezone }); } catch { throw new AppError(400, 'TIMEZONE_INVALID', 'Timezone must be a valid IANA timezone.'); }
+  try { res.json(ok(await saveSettings(input.data, req.user.id))); } catch (e) { throw new AppError(400, 'BACKUP_SETTINGS_INVALID', e.message); }
+}));
+api.post('/backups', ownerOnly, asyncRoute(async (req, res) => {
+  const input = z.object({ type: z.enum(['MANUAL', 'SCHEDULED']).default('MANUAL') }).safeParse(req.body || {}); if (!input.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid backup type.');
+  try { const result = await createBackup(input.data.type, req.user.id); res.status(201).json(ok({ ...result, sizeBytes: String(result.sizeBytes) })); } catch (e) { throw new AppError(500, 'BACKUP_FAILED', e.message); }
+}));
+api.post('/backups/test-telegram', ownerOnly, asyncRoute(async (req, res) => { try { await sendTelegramMessage('BladeHub Telegram connection test succeeded.'); res.json(ok({ sent: true })); } catch (e) { throw new AppError(400, 'TELEGRAM_FAILED', e.message); } }));
+api.post('/backups/test-delivery', ownerOnly, asyncRoute(async (req, res) => { try { const s = await getBackupSettings(); if (!s.telegramEnabled || !s.deliverFiles) throw new Error('Enable Telegram backup delivery first.'); const result = await createBackup('MANUAL', req.user.id); if (result.deliveryStatus !== 'SUCCESS') throw new Error(result.error || 'Telegram delivery failed; local dump was retained.'); res.json(ok({ delivered: true })); } catch (e) { throw new AppError(400, 'DELIVERY_FAILED', e.message); } }));
+api.post('/backups/:id/restore', ownerOnly, asyncRoute(async (req, res) => { if (req.body?.confirm !== true) throw new AppError(400, 'CONFIRMATION_REQUIRED', 'Explicit restore confirmation is required.'); try { const result = await restoreBackup(req.params.id); await db.auditLog.create({ data: { actorId: req.user.id, action: 'backup.restored', entityType: 'backup', entityId: req.params.id } }).catch(() => {}); res.json(ok(result)); } catch (e) { throw new AppError(400, 'RESTORE_UNAVAILABLE', e.message); } }));
+api.delete('/backups/:id', ownerOnly, asyncRoute(async (req, res) => { if (req.body?.confirm !== true) throw new AppError(400, 'CONFIRMATION_REQUIRED', 'Explicit deletion confirmation is required.'); try { await deleteBackup(req.params.id); res.json(ok({ deleted: true })); } catch (e) { throw new AppError(404, 'BACKUP_NOT_FOUND', e.message); } }));
+
 const domainSchema = z.string().max(253).regex(/^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[A-Za-z]{2,63}$/, 'Enter a valid public domain name.');
 api.post('/certificates/issue', requirePermission('certificates.create'), asyncRoute(async (req, res) => {
   if (!req.user.isOwner) throw new AppError(403, 'OWNER_REQUIRED', 'Only the owner can manage certificates.');

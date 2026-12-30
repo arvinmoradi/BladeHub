@@ -198,3 +198,19 @@ model Webhook {
   active Boolean @default(true)
   createdAt DateTime @default(now())
 }
+
+model BackupHistory {
+  id String @id @default(uuid()) @db.Uuid
+  type String @default("MANUAL")
+  status String @default("RUNNING")
+  integrityStatus String?
+  deliveryStatus String @default("NOT_CONFIGURED")
+  fileName String?
+  sizeBytes BigInt?
+  error String? @db.Text
+  startedAt DateTime @default(now())
+  completedAt DateTime?
+  createdBy String? @db.Uuid
+  @@index([startedAt])
+  @@index([status, completedAt])
+}

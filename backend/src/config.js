@@ -10,6 +10,7 @@ const schema = z.object({
   COOKIE_SECURE: z.string().default('false'),
   SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(12),
   UPLOAD_DIR: z.string().default('./uploads'),
+  BACKUP_DIR: z.string().default('./backups'),
   MAX_UPLOAD_MB: z.coerce.number().int().min(1).max(50).default(8),
   USD_PROVIDER: z.string().default('manual'),
   USD_PROVIDER_URL: z.string().optional(),
