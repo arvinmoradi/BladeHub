@@ -90,12 +90,22 @@ services:
       - sh
       - -ec
       - |
-        owner=$$(stat -c '%u' /var/lib/bladehub/uploads)
+        uploads=/var/lib/bladehub/uploads
+        mkdir -p "$$uploads" || { echo 'Could not create the upload directory.' >&2; exit 1; }
+        owner=$$(stat -c '%u' "$$uploads") || { echo 'Could not inspect upload directory ownership.' >&2; exit 1; }
         app_uid=$$(id -u bladehub)
         if [ "$$owner" != "$$app_uid" ]; then
-          chown -R bladehub:bladehub /var/lib/bladehub/uploads
+          chown -R bladehub:bladehub "$$uploads" || { echo 'Could not assign upload files to the bladehub account.' >&2; exit 1; }
         fi
-        chmod 0750 /var/lib/bladehub/uploads
+        chmod 0750 "$$uploads" || { echo 'Could not set upload directory permissions; verify the service has CHOWN and FOWNER capabilities.' >&2; exit 1; }
+        owner=$$(stat -c '%u' "$$uploads")
+        group=$$(stat -c '%g' "$$uploads")
+        mode=$$(stat -c '%a' "$$uploads")
+        app_gid=$$(id -g bladehub)
+        if [ "$$owner" != "$$app_uid" ] || [ "$$group" != "$$app_gid" ] || [ "$$mode" != '750' ]; then
+          echo 'Upload directory validation failed: expected bladehub ownership and mode 0750.' >&2
+          exit 1
+        fi
     volumes:
       - uploads:/var/lib/bladehub/uploads
     restart: "no"
@@ -108,6 +118,7 @@ services:
       - ALL
     cap_add:
       - CHOWN
+      - FOWNER
 
   backend:
     build:
