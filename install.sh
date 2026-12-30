@@ -140,11 +140,32 @@ if systemctl is-active --quiet bladehub-api.service; then
   cp -a /etc/systemd/system/bladehub-api.service "$ROOT_DIR/data/recovery/bladehub-api-before-docker.service" 2>/dev/null || true
   systemctl disable --now bladehub-api.service
 fi
-if [[ -L /etc/nginx/sites-enabled/bladehub ]]; then
+if systemctl is-active --quiet nginx; then
+  shopt -s nullglob
+  nginx_sites=(/etc/nginx/sites-enabled/*)
+  nginx_extra_confs=(/etc/nginx/conf.d/*.conf)
+  shopt -u nullglob
+  for nginx_site in "${nginx_sites[@]}"; do
+    case "$(basename -- "$nginx_site")" in
+      default|bladehub) ;;
+      *) fail "Host Nginx has an additional enabled site '$nginx_site'. It was left running; inspect it and free ports 80/443 before using Caddy." ;;
+    esac
+  done
+  ((${#nginx_extra_confs[@]} == 0)) || fail 'Host Nginx has custom /etc/nginx/conf.d configuration. It was left running; inspect it and free ports 80/443 before using Caddy.'
   install -d -m 0700 "$ROOT_DIR/data/recovery"
-  cp -a /etc/nginx/sites-available/bladehub "$ROOT_DIR/data/recovery/nginx-bladehub-before-docker.conf" 2>/dev/null || true
+  if [[ -L /etc/nginx/sites-enabled/bladehub ]]; then
+    cp -a /etc/nginx/sites-available/bladehub "$ROOT_DIR/data/recovery/nginx-bladehub-before-docker-$(date -u +%Y%m%dT%H%M%SZ).conf" 2>/dev/null || true
+    rm -- /etc/nginx/sites-enabled/bladehub
+  fi
+  if [[ -f /etc/nginx/sites-available/default ]]; then
+    cp -a /etc/nginx/sites-available/default "$ROOT_DIR/data/recovery/nginx-default-before-caddy-$(date -u +%Y%m%dT%H%M%SZ).conf"
+  fi
+  systemctl disable --now nginx
+  echo 'Stopped host Nginx default site to release port 80 for Caddy; original config is preserved under data/recovery.'
+elif [[ -L /etc/nginx/sites-enabled/bladehub ]]; then
+  install -d -m 0700 "$ROOT_DIR/data/recovery"
+  cp -a /etc/nginx/sites-available/bladehub "$ROOT_DIR/data/recovery/nginx-bladehub-before-docker-$(date -u +%Y%m%dT%H%M%SZ).conf" 2>/dev/null || true
   rm -- /etc/nginx/sites-enabled/bladehub
-  nginx -t && systemctl reload nginx
 fi
 docker compose build
 docker compose up -d postgres redis migrate

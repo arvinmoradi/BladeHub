@@ -24,6 +24,7 @@ grep -q 'COPY --chmod=0644 docker/frontend/default.conf' "$root/Dockerfile.front
 grep -q 'RUN test -r /etc/nginx/conf.d/default.conf' "$root/Dockerfile.frontend"
 grep -q '/var/cache/nginx:uid=101,gid=101,mode=0755' "$compose"
 grep -q '/var/run:uid=101,gid=101,mode=0755' "$compose"
+grep -q 'systemctl disable --now nginx' "$root/install.sh"
 grep -q 'condition: service_healthy' "$root/docker-compose.yml"
 grep -q 'bladehub_sync_checkout' "$root/update.sh"
 grep -q 'ln -s ../.env' "$root/update.sh"
