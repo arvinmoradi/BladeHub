@@ -6,15 +6,40 @@ APP_DIR="$ROOT_DIR/app"
 CONFIG_FILE="$ROOT_DIR/.env"
 REPO_URL="https://github.com/arvinmoradi/bladehub.git"
 fail(){ echo "BladeHub installer: $*" >&2; exit 1; }
+disk_space_check() {
+  local install_path="${1:-$ROOT_DIR}"
+  local probe="$install_path" output record filesystem available_kb mountpoint available_gib
+  while [[ ! -e "$probe" ]]; do
+    [[ "$probe" != / ]] || fail "Cannot locate an existing parent filesystem for installation path: $install_path"
+    probe="$(dirname -- "$probe")"
+  done
+  if ! output="$(df -Pk -- "$probe" 2>&1)"; then
+    fail "Could not inspect disk space for installation path '$install_path' (resolved path '$probe'): $output"
+  fi
+  if ! record="$(awk 'NR > 1 && NF >= 6 && $4 ~ /^[0-9]+$/ { mount=$6; for (i=7; i<=NF; i++) mount=mount " " $i; printf "%s\t%s\t%s\n", $1, $4, mount; found=1; exit } END { if (!found) exit 1 }' <<<"$output")"; then
+    fail "Could not parse numeric available disk space from 'df -Pk' for '$install_path'. df output: $output"
+  fi
+  IFS=$'\t' read -r filesystem available_kb mountpoint <<<"$record"
+  [[ -n "$filesystem" ]] || fail "Disk-space detection returned no filesystem for '$install_path'."
+  [[ -n "$mountpoint" ]] || fail "Disk-space detection returned no mount point for '$install_path' (filesystem '$filesystem')."
+  [[ "$available_kb" =~ ^[0-9]+$ ]] || fail "Disk-space detection returned a non-numeric available-space value '$available_kb' for '$install_path' (filesystem '$filesystem')."
+  # df -Pk reports 1 KiB blocks; convert to binary GiB (1 GiB = 1024 * 1024 KiB).
+  available_gib="$(awk -v kb="$available_kb" 'BEGIN { printf "%.1f", kb / (1024 * 1024) }')"
+  printf 'BladeHub disk space check\n\nInstallation path: %s\nFilesystem: %s\nFilesystem mount point: %s\nAvailable space: %s GiB\nRequired space: 5 GiB\n' "$install_path" "$filesystem" "$mountpoint" "$available_gib"
+  (( 10#$available_kb >= 5242880 )) || fail "Insufficient disk space at '$install_path' on filesystem '$filesystem': ${available_gib} GiB available; 5 GiB required."
+  echo 'Disk space check: PASSED'
+}
 [[ $EUID -eq 0 ]] || fail 'Run with sudo or as root.'
 [[ "$ROOT_DIR" == /* && "$ROOT_DIR" != / && ! -L "$ROOT_DIR" ]] || fail 'BLADEHUB_DIR must be an absolute, non-root, non-symlink path.'
 [[ -r /etc/os-release ]] || fail 'Cannot identify Linux distribution.'
 . /etc/os-release
 [[ ${ID:-} == ubuntu ]] || fail 'Ubuntu 24.04 or newer is required.'
 case "$VERSION_ID" in 24.04|26.04) ;; *) fail "Ubuntu 24.04 or 26.04 LTS is required (found ${VERSION_ID:-unknown})." ;; esac
-mkdir -p /run/lock; exec 9>/run/lock/bladehub-lifecycle.lock; flock -n 9 || fail 'Another BladeHub lifecycle operation is running.'
-read -r avail_kb _ < <(df -Pk /opt | tail -n1); (( avail_kb >= 5242880 )) || fail 'At least 5 GiB free space is required under /opt.'
-mem_kb="$(awk '/MemTotal/ {print $2}' /proc/meminfo)"; (( mem_kb >= 1900000 )) || fail 'At least 2 GiB RAM is recommended.'
+mkdir -p /run/lock; exec 9>/run/lock/bladehub-lifecycle.lock; flock -n 9 || fail 'Another BladeHub install/update/uninstall/repair operation is running.'
+disk_space_check "$ROOT_DIR"
+mem_kb="$(awk '/MemTotal/ {print $2; exit}' /proc/meminfo)"
+[[ "$mem_kb" =~ ^[0-9]+$ ]] || fail "Could not parse numeric total RAM from /proc/meminfo (value: '${mem_kb:-empty}')."
+(( 10#$mem_kb >= 2097152 )) || fail "At least 2 GiB RAM is recommended; detected $((10#$mem_kb / 1024)) MiB."
 if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
   apt-get update
   apt-get install -y ca-certificates curl git gnupg openssl
