@@ -15,7 +15,7 @@ Requirements: Node.js 20.18+ and PostgreSQL 14+.
 The web app runs on `http://localhost:5173`; API health is at `/api/v1/health` on port 4100.
 
 On a fresh supported Ubuntu server, the intended installer entry point is
-`bash <(curl -fsSL https://raw.githubusercontent.com/arvinmoradi/bladehub/main/install.sh)`
+```bash <(curl -fsSL https://raw.githubusercontent.com/arvinmoradi/bladehub/main/install.sh)```
 . Run as root or through sudo; it asks for an owner password without echoing it.
 
 ## Modules
