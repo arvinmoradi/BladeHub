@@ -13,6 +13,7 @@ import { currentRate, priceData, refreshRate, setManualRate } from './services/p
 import { localStorage } from './services/storage.js';
 import { authenticateApiKey, requireApiScope } from './services/api-key-auth.js';
 import { backupFile, backupStats, createBackup, deleteBackup, getSettings as getBackupSettings, publicSettings, restoreBackup, saveSettings, sendTelegramMessage } from './services/backups.js';
+import { productSearchVariants } from './lib/product-search.js';
 
 export const api = Router();
 const ok = (data, meta) => ({ ok: true, data, ...(meta ? { meta } : {}) });
@@ -123,7 +124,9 @@ api.post('/products/import.csv', requirePermission('products.create'), csvUpload
 }));
 api.get('/products', requirePermission('products.view'), asyncRoute(async (req, res) => {
   const page = Math.max(1, Number(req.query.page) || 1); const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize) || 20));
-  const where = { deletedAt: null, ...(req.query.status ? { status: req.query.status } : {}), ...(req.query.categoryId ? { categoryId: req.query.categoryId } : {}), ...(req.query.q ? { OR: ['nameFa', 'nameEn', 'sku', 'brand'].map(key => ({ [key]: { contains: String(req.query.q), mode: 'insensitive' } })) } : {}) };
+  const searchVariants = productSearchVariants(String(req.query.q || ''));
+  const searchFields = ['nameFa', 'nameEn', 'sku', 'brand', 'descriptionFa', 'descriptionEn'];
+  const where = { deletedAt: null, ...(req.query.status ? { status: req.query.status } : {}), ...(req.query.categoryId ? { categoryId: req.query.categoryId } : {}), ...(searchVariants.length ? { OR: searchVariants.flatMap(search => searchFields.map(key => ({ [key]: { contains: search, mode: 'insensitive' } }))) } : {}) };
   const [items, total] = await Promise.all([db.product.findMany({ where, orderBy: { [(['nameFa','nameEn','sku','createdAt','updatedAt'].includes(req.query.sort) ? req.query.sort : 'updatedAt')]: req.query.order === 'asc' ? 'asc' : 'desc' }, skip: (page - 1) * pageSize, take: pageSize, select: productSelect }), db.product.count({ where })]);
   res.json(ok(items, { page, pageSize, total, pages: Math.ceil(total / pageSize) }));
 }));
@@ -262,10 +265,10 @@ api.put('/backups/settings', ownerOnly, asyncRoute(async (req, res) => {
 }));
 api.post('/backups', ownerOnly, asyncRoute(async (req, res) => {
   const input = z.object({ type: z.enum(['MANUAL', 'SCHEDULED']).default('MANUAL') }).safeParse(req.body || {}); if (!input.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid backup type.');
-  try { const result = await createBackup(input.data.type, req.user.id); res.status(201).json(ok({ ...result, sizeBytes: String(result.sizeBytes) })); } catch (e) { throw new AppError(500, 'BACKUP_FAILED', e.message); }
+  try { const result = await createBackup(input.data.type, req.user.id); if (result.status !== 'SUCCESS') throw new Error(result.error || 'Backup did not complete.'); res.status(201).json(ok({ ...result, sizeBytes: String(result.sizeBytes) })); } catch (e) { throw new AppError(500, 'BACKUP_FAILED', e.message); }
 }));
 api.post('/backups/test-telegram', ownerOnly, asyncRoute(async (req, res) => { try { await sendTelegramMessage('BladeHub Telegram connection test succeeded.'); res.json(ok({ sent: true })); } catch (e) { throw new AppError(400, 'TELEGRAM_FAILED', e.message); } }));
-api.post('/backups/test-delivery', ownerOnly, asyncRoute(async (req, res) => { try { const s = await getBackupSettings(); if (!s.telegramEnabled || !s.deliverFiles) throw new Error('Enable Telegram backup delivery first.'); const result = await createBackup('MANUAL', req.user.id); if (result.deliveryStatus !== 'SUCCESS') throw new Error(result.error || 'Telegram delivery failed; local dump was retained.'); res.json(ok({ delivered: true })); } catch (e) { throw new AppError(400, 'DELIVERY_FAILED', e.message); } }));
+api.post('/backups/test-delivery', ownerOnly, asyncRoute(async (req, res) => { try { const s = await getBackupSettings(); if (!s.telegramEnabled || !s.deliverFiles) throw new Error('Enable Telegram backup file delivery first.'); const result = await createBackup('MANUAL', req.user.id); if (result.status !== 'SUCCESS' || result.deliveryStatus !== 'SUCCESS') throw new Error(result.error || 'Telegram delivery failed. The temporary backup file was removed.'); res.json(ok({ delivered: true, temporaryFileRemoved: true })); } catch (e) { throw new AppError(400, 'DELIVERY_FAILED', e.message); } }));
 api.post('/backups/:id/restore', ownerOnly, asyncRoute(async (req, res) => { if (req.body?.confirm !== true) throw new AppError(400, 'CONFIRMATION_REQUIRED', 'Explicit restore confirmation is required.'); try { const result = await restoreBackup(req.params.id); await db.auditLog.create({ data: { actorId: req.user.id, action: 'backup.restored', entityType: 'backup', entityId: req.params.id } }).catch(() => {}); res.json(ok(result)); } catch (e) { throw new AppError(400, 'RESTORE_UNAVAILABLE', e.message); } }));
 api.delete('/backups/:id', ownerOnly, asyncRoute(async (req, res) => { if (req.body?.confirm !== true) throw new AppError(400, 'CONFIRMATION_REQUIRED', 'Explicit deletion confirmation is required.'); try { await deleteBackup(req.params.id); res.json(ok({ deleted: true })); } catch (e) { throw new AppError(404, 'BACKUP_NOT_FOUND', e.message); } }));
 

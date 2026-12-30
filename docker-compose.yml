@@ -83,6 +83,32 @@ services:
       - data
     restart: "no"
 
+  upload-permissions:
+    image: bladehub-backend:local
+    user: "0:0"
+    command:
+      - sh
+      - -ec
+      - |
+        owner=$$(stat -c '%u' /var/lib/bladehub/uploads)
+        app_uid=$$(id -u bladehub)
+        if [ "$$owner" != "$$app_uid" ]; then
+          chown -R bladehub:bladehub /var/lib/bladehub/uploads
+        fi
+        chmod 0750 /var/lib/bladehub/uploads
+    volumes:
+      - uploads:/var/lib/bladehub/uploads
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+
   backend:
     build:
       context: .
@@ -104,6 +130,8 @@ services:
       redis:
         condition: service_healthy
       migrate:
+        condition: service_completed_successfully
+      upload-permissions:
         condition: service_completed_successfully
     networks:
       - app
